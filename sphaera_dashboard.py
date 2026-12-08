@@ -290,33 +290,33 @@ def fetch_country_data(country: str, info: dict) -> dict:
     # Last reviewed: May 14, 2026
     POLICY_RATE_OVERRIDES = {
         # Latin America
-        'Brazil':       (14.50, '2026-04-29'),   # BCB Selic held; cut from 14.75
-        'Mexico':       (6.50,  '2026-05-07'),   # Banxico cut 25bp from 6.75
-        'Argentina':    (29.00, '2026-04-01'),   # BCRA — easing cycle ongoing
-        'Chile':        (4.50,  '2026-03-01'),   # BCCh — neutral stance
-        'Colombia':     (9.25,  '2026-04-01'),   # BanRep
+        'Brazil':       (13.75, '2026-11-29'),   # BCB Selic held; cut from 14.75
+        'Mexico':       (6.25,  '2026-11-07'),   # Banxico cut 25bp from 6.75
+        'Argentina':    (29.00, '2026-11-01'),   # BCRA — easing cycle ongoing
+        'Chile':        (4.50,  '2026-11-01'),   # BCCh — neutral stance
+        'Colombia':     (12.25,  '2026-11-01'),   # BanRep
         # Asia
-        'China':        (3.00,  '2026-04-20'),   # PBoC 1Y LPR held 11th month
-        'India':        (5.25,  '2026-04-08'),   # RBI repo held; -25bp Dec 2025
-        'Indonesia':    (4.75,  '2026-04-22'),   # BI-Rate held 7th month
+        'China':        (3.00,  '2026-11-20'),   # PBoC 1Y LPR held 11th month
+        'India':        (6.00,  '2026-11-08'),   # RBI repo held; -25bp Dec 2025
+        'Indonesia':    (6.00,  '2026-11-22'),   # BI-Rate held 7th month
         'Thailand':     (1.75,  '2026-04-01'),   # BoT — easing earlier
-        'South Korea':  (2.50,  '2026-04-10'),   # BoK base held 7th meeting
-        'Vietnam':      (4.50,  '2026-03-01'),   # SBV refinancing rate
-        'Philippines':  (5.25,  '2026-04-01'),   # BSP — easing cycle
-        'Malaysia':     (2.75,  '2026-03-01'),   # BNM Overnight Policy Rate
-        'Taiwan':       (2.00,  '2026-03-01'),   # CBC discount rate
-        'Japan':        (0.50,  '2026-01-24'),   # BoJ uncollateralized overnight
+        'South Korea':  (3.25,  '2026-11-10'),   # BoK base held 7th meeting
+        'Vietnam':      (4.50,  '2026-11-01'),   # SBV refinancing rate
+        'Philippines':  (5.50,  '2026-11-01'),   # BSP — easing cycle
+        'Malaysia':     (2.75,  '2026-11-01'),   # BNM Overnight Policy Rate
+        'Taiwan':       (2.00,  '2026-11-01'),   # CBC discount rate
+        'Japan':        (1.25,  '2026-11-24'),   # BoJ uncollateralized overnight
         # EMEA
-        'Turkey':       (37.00, '2026-04-17'),   # CBRT held in April after Mar
-        'Poland':       (3.75,  '2026-03-04'),   # NBP cut 25bp from 4.00
-        'Hungary':      (6.50,  '2026-04-22'),   # MNB held
-        'UAE':          (4.40,  '2025-12-18'),   # CBUAE Base Rate (pegged to Fed)
-        'Saudi Arabia': (4.25,  '2025-12-18'),   # SAMA Reverse Repo (pegged to Fed)
+        'Turkey':       (36.00, '2026-11-17'),   # CBRT held in April after Mar
+        'Poland':       (3.75,  '2026-11-04'),   # NBP cut 25bp from 4.00
+        'Hungary':      (5.50,  '2026-11-22'),   # MNB held
+        'UAE':          (3.90,  '2026-11-18'),   # CBUAE Base Rate (pegged to Fed)
+        'Saudi Arabia': (4.50,  '2026-11-18'),   # SAMA Reverse Repo (pegged to Fed)
         # Africa
         'South Africa': (6.75,  '2026-03-26'),   # SARB held 2nd consecutive meeting
-        'Egypt':        (24.00, '2026-04-01'),   # CBE — easing cycle from 27.25
-        'Nigeria':      (27.00, '2025-10-01'),   # CBN MPR — cut 50bp from 27.5
-        'Morocco':      (2.50,  '2025-12-01'),   # BAM key rate
+        'Egypt':        (20.00, '2026-11-01'),   # CBE — easing cycle from 27.25
+        'Nigeria':      (23.00, '2026-11-01'),   # CBN MPR — cut 50bp from 27.5
+        'Morocco':      (2.25,  '2026-11-01'),   # BAM key rate
     }
     if country in POLICY_RATE_OVERRIDES:
         override_val, override_date = POLICY_RATE_OVERRIDES[country]
@@ -338,32 +338,32 @@ def fetch_country_data(country: str, info: dict) -> dict:
     # Last reviewed: May 14, 2026
     YIELD_OVERRIDES = {
         # Latin America
-        'Brazil':       (13.90, '2026-05-14'),   # 10Y NTN-F amid inflation re-pricing
-        'Mexico':       (8.74,  '2026-05-14'),   # 10Y M-Bond (FRED covers but stale)
-        'Argentina':    (None,  '2026-05-14'),   # No reliable 10Y benchmark
-        'Chile':        (5.55,  '2026-05-14'),   # FRED-consistent
-        'Colombia':     (10.40, '2026-05-14'),   # 10Y TES
+        'Brazil':       (14.75, '2026-12-7'),   # 10Y NTN-F amid inflation re-pricing
+        'Mexico':       (9.23,  '2026-12-7'),   # 10Y M-Bond (FRED covers but stale)
+        'Argentina':    (None,  '2026-12-7'),   # No reliable 10Y benchmark
+        'Chile':        (6.06,  '2026-12-7'),   # FRED-consistent
+        'Colombia':     (12.96, '2026-12-7'),   # 10Y TES
         # Asia
-        'China':        (1.70,  '2026-05-14'),   # 10Y CGB — historic lows
-        'India':        (6.30,  '2026-05-14'),   # 10Y G-Sec
-        'Indonesia':    (6.85,  '2026-05-14'),   # 10Y INDOGB
-        'Thailand':     (2.30,  '2026-05-14'),   # 10Y ThaiGB
-        'South Korea':  (2.80,  '2026-05-14'),   # 10Y KTB
-        'Vietnam':      (3.05,  '2026-05-14'),   # 10Y VGB
-        'Philippines':  (6.10,  '2026-05-14'),   # 10Y PHGB
-        'Malaysia':     (3.70,  '2026-05-14'),   # 10Y MGS
-        'Taiwan':       (1.50,  '2026-05-14'),   # 10Y TWGB
-        'Japan':        (1.50,  '2026-05-14'),   # 10Y JGB — rising under BoJ normalization
+        'China':        (1.56,  '2026-12-7'),   # 10Y CGB — historic lows
+        'India':        (7.27,  '2026-12-7'),   # 10Y G-Sec
+        'Indonesia':    (7.92,  '2026-12-7'),   # 10Y INDOGB
+        'Thailand':     (1.88,  '2026-12-7'),   # 10Y ThaiGB
+        'South Korea':  (3.85,  '2026-12-7'),   # 10Y KTB
+        'Vietnam':      (4.51,  '2026-12-7'),   # 10Y VGB
+        'Philippines':  (7.79,  '2026-12-7'),   # 10Y PHGB
+        'Malaysia':     (3.84,  '2026-12-7'),   # 10Y MGS
+        'Taiwan':       (1.90,  '2026-12-7'),   # 10Y TWGB
+        'Japan':        (2.68,  '2026-12-7'),   # 10Y JGB — rising under BoJ normalization
         # EMEA
-        'Turkey':       (32.50, '2026-05-14'),   # 10Y TURKGB
-        'Poland':       (5.40,  '2026-05-14'),   # 10Y POLGB
-        'Hungary':      (7.13,  '2026-05-14'),   # FRED-consistent
+        'Turkey':       (34.57, '2026-12-7'),   # 10Y TURKGB
+        'Poland':       (6.11,  '2026-12-7'),   # 10Y POLGB
+        'Hungary':      (5.35,  '2026-12-7'),   # FRED-consistent
         'UAE':          (4.50,  '2026-05-14'),   # 10Y UAE sovereign USD
         'Saudi Arabia': (4.65,  '2026-05-14'),   # 10Y KSA sovereign USD
         # Africa
-        'South Africa': (9.80,  '2026-05-14'),   # 10Y R213/R2030
+        'South Africa': (8.74,  '2026-12-7'),   # 10Y R213/R2030
         'Egypt':        (24.50, '2026-05-14'),   # 10Y EGYTB local
-        'Nigeria':      (18.50, '2026-05-14'),   # 10Y FGN local
+        'Nigeria':      (16.60, '2026-12-7'),   # 10Y FGN local
         'Morocco':      (4.10,  '2026-05-14'),   # 10Y MORGB
         "Cote d'Ivoire":(7.50,  '2026-05-14'),   # 10Y CFA sovereign
     }
@@ -379,41 +379,41 @@ def fetch_country_data(country: str, info: dict) -> dict:
     # Inflation (World Bank — annual, with monthly overrides for current data)
     inflation, infl_year = fetch_worldbank_inflation(info['wb'])
 
-    # ─── MANUAL CPI OVERRIDES ──────────────────────────────────────────────
+    # ─── Manual Inflation OVERRIDES ──────────────────────────────────────────────
     # World Bank inflation is annual and lags 6-12 months. We override with the
     # most recent monthly YoY CPI print from each country's statistics agency.
     # Update monthly. Format: (cpi_yoy_pct, observation_month_iso)
-    # Last reviewed: May 14, 2026
-    CPI_OVERRIDES = {
+    # Last reviewed: December 7, 2026
+    Inflation_OVERRIDES = {
         # Latin America
-        'Brazil':       (5.53,  '2026-04-01'),   # IBGE IPCA
-        'Mexico':       (4.45,  '2026-04-01'),   # INEGI
-        'Argentina':    (47.30, '2026-04-01'),   # INDEC — disinflating under Milei
-        'Chile':        (4.50,  '2026-04-01'),   # INE
-        'Colombia':     (5.10,  '2026-04-01'),   # DANE
+        'Brazil':       (4.63,  '2026-04-01'),   # IBGE IPCA
+        'Mexico':       (3.75,  '2026-04-01'),   # INEGI
+        'Argentina':    (33.10, '2026-04-01'),   # INDEC — disinflating under Milei
+        'Chile':        (4.80,  '2026-04-01'),   # INE
+        'Colombia':     (6.62,  '2026-04-01'),   # DANE
         # Asia
-        'China':        (0.10,  '2026-04-01'),   # NBS — near deflation
-        'India':        (3.16,  '2026-04-01'),   # MOSPI
-        'Indonesia':    (3.48,  '2026-03-01'),   # BPS
-        'Thailand':     (1.10,  '2026-04-01'),   # MoC
-        'South Korea':  (2.20,  '2026-03-01'),   # Statistics Korea
-        'Vietnam':      (3.40,  '2026-04-01'),   # GSO
-        'Philippines':  (3.50,  '2026-04-01'),   # PSA
-        'Malaysia':     (1.80,  '2026-03-01'),   # DOSM
+        'China':        (0.70,  '2026-04-01'),   # NBS — near deflation
+        'India':        (6.09,  '2026-04-01'),   # MOSPI
+        'Indonesia':    (3.01,  '2026-03-01'),   # BPS
+        'Thailand':     (3.13,  '2026-04-01'),   # MoC
+        'South Korea':  (2.70,  '2026-03-01'),   # Statistics Korea
+        'Vietnam':      (3.14,  '2026-04-01'),   # GSO
+        'Philippines':  (7.40,  '2026-04-01'),   # PSA
+        'Malaysia':     (1.90,  '2026-03-01'),   # DOSM
         'Taiwan':       (2.30,  '2026-04-01'),   # DGBAS
-        'Japan':        (3.60,  '2026-04-01'),   # MIC core CPI
+        'Japan':        (2.30,  '2026-04-01'),   # MIC core CPI
         # EMEA
-        'Turkey':       (37.86, '2026-04-01'),   # TÜİK — disinflating but elevated
-        'Poland':       (4.30,  '2026-04-01'),   # GUS
-        'Hungary':      (4.20,  '2026-04-01'),   # KSH
+        'Turkey':       (30.08, '2026-04-01'),   # TÜİK — disinflating but elevated
+        'Poland':       (3.10,  '2026-04-01'),   # GUS
+        'Hungary':      (2.20,  '2026-04-01'),   # KSH
         'UAE':          (2.10,  '2026-03-01'),   # FCSC
-        'Saudi Arabia': (2.30,  '2026-03-01'),   # GASTAT
+        'Saudi Arabia': (2.04,  '2026-03-01'),   # GASTAT
         # Africa
-        'South Africa': (3.20,  '2026-04-01'),   # StatsSA — within target
-        'Egypt':        (13.10, '2026-04-01'),   # CAPMAS — easing
-        'Nigeria':      (24.23, '2026-03-01'),   # NBS — disinflating
-        'Morocco':      (2.10,  '2026-03-01'),   # HCP
-        "Cote d'Ivoire":(4.10,  '2026-03-01'),   # INS
+        'South Africa': (5.20,  '2026-04-01'),   # StatsSA — within target
+        'Egypt':        (12.70, '2026-04-01'),   # CAPMAS — easing
+        'Nigeria':      (14.06, '2026-03-01'),   # NBS — disinflating
+        'Morocco':      (1.90,  '2026-03-01'),   # HCP
+        "Cote d'Ivoire":(1.40,  '2026-03-01'),   # INS
     }
     if country in CPI_OVERRIDES:
         override_cpi, override_cpi_date = CPI_OVERRIDES[country]
