@@ -214,7 +214,7 @@ with st.sidebar:
 **Coverage caveats:**
 
 - **Policy rates** come from the BIS central bank policy rate dataset (daily, about a week's lag). BIS doesn't cover Nigeria, Egypt, Vietnam, UAE or Taiwan, so those use manual overrides.
-- **Inflation** is monthly CPI year-on-year from BIS (1-2 month lag). Nigeria, Egypt, Vietnam, Taiwan and Côte d'Ivoire use manual overrides; World Bank annual data is the last resort.
+- **Inflation** is monthly CPI year-on-year from BIS (1-2 month lag). Nigeria, Egypt, Vietnam and Taiwan use manual overrides; World Bank annual data is the last resort.
 - **10Y govt yields** come from FRED (OECD members, monthly) or manual overrides. There's no free daily source for most EM 10Y yields.
 - For every field, the **most recent dated value wins** across the automatic sources and the overrides in `em_data.py`.
 - See **Data dates & sources** under the main table for each figure's date and source.

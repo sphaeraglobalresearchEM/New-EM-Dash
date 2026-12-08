@@ -89,14 +89,35 @@ EM_MARKETS = {
     # Africa
     'South Africa': {'flag': '🇿🇦', 'region': 'Africa', 'index': 'EZA', 'currency': 'ZAR=X',
                      'fred_policy': 'IRSTCB01ZAM156N', 'fred_10y': None,             'wb': 'ZAF'},
-    'Morocco':      {'flag': '🇲🇦', 'region': 'Africa', 'index': None,  'currency': 'MAD=X',
+    # Morocco/Egypt: no working US-listed ETF on Yahoo, so use MSCI's USD country indices
+    # (^CASE30 only returns today's quote, no history). 'label' is what the Index column shows.
+    'Morocco':      {'flag': '🇲🇦', 'region': 'Africa', 'index': '^105765-USD-STRD', 'label': 'MSCI Morocco (USD)',
+                     'currency': 'MAD=X',
                      'fred_policy': None,              'fred_10y': None,             'wb': 'MAR'},
-    "Cote d'Ivoire":{'flag': '🇨🇮', 'region': 'Africa', 'index': None,  'currency': 'XOF=X',
-                     'fred_policy': None,              'fred_10y': None,             'wb': 'CIV'},
-    'Nigeria':      {'flag': '🇳🇬', 'region': 'Africa', 'index': '^NGSEINDX', 'currency': 'NGN=X',
+    # Nigeria: Yahoo has no NGX history (^NGSEINDX is dead, NGE ETF delisted), so returns come
+    # from NGX_ASI_CLOSES below, converted to USD with NGN=X.
+    'Nigeria':      {'flag': '🇳🇬', 'region': 'Africa', 'index': None, 'label': 'NGX All-Share (USD)',
+                     'manual_closes': 'NGX_ASI_CLOSES', 'currency': 'NGN=X',
                      'fred_policy': None,              'fred_10y': None,             'wb': 'NGA'},
-    'Egypt':        {'flag': '🇪🇬', 'region': 'Africa', 'index': '^CASE30', 'currency': 'EGP=X',
+    'Egypt':        {'flag': '🇪🇬', 'region': 'Africa', 'index': '^105766-USD-STRD', 'label': 'MSCI Egypt (USD)',
+                     'currency': 'EGP=X',
                      'fred_policy': None,              'fred_10y': None,             'wb': 'EGY'},
+}
+
+# ─── NGX ALL-SHARE INDEX CLOSES (manual) ─────────────────────────────────────
+# Yahoo Finance has no Nigerian equity history. Update these four levels when you refresh
+# (NGX daily market report, Nairametrics or Proshare). Returns are converted to USD with NGN=X.
+#   latest     - most recent close
+#   1m         - close about one month before 'latest'
+#   3m         - close about three months before 'latest'
+#   year_start - last close of the previous year
+# Last reviewed: Dec 8, 2026. The 3m and year_start levels are derived from reported
+# YTD (+51.24% at Dec 8) and QTD (+1.41% at Nov 20) returns.
+NGX_ASI_CLOSES = {
+    'latest':     ('2026-12-08', 235347.49),
+    '1m':         ('2026-11-06', 248877.22),
+    '3m':         ('2026-09-30', 244216.00),
+    'year_start': ('2025-12-31', 155614.00),
 }
 
 
@@ -109,7 +130,7 @@ BIS_CODES = {
     'China': 'CN', 'India': 'IN', 'Indonesia': 'ID', 'Thailand': 'TH', 'South Korea': 'KR',
     'Vietnam': 'VN', 'Philippines': 'PH', 'Malaysia': 'MY', 'Taiwan': 'TW', 'Japan': 'JP',
     'Turkey': 'TR', 'Poland': 'PL', 'UAE': 'AE', 'Saudi Arabia': 'SA', 'Hungary': 'HU',
-    'South Africa': 'ZA', 'Morocco': 'MA', "Cote d'Ivoire": 'CI', 'Nigeria': 'NG', 'Egypt': 'EG',
+    'South Africa': 'ZA', 'Morocco': 'MA', 'Nigeria': 'NG', 'Egypt': 'EG',
 }
 
 
@@ -190,7 +211,6 @@ YIELD_OVERRIDES = {
     'Egypt':        (24.50, '2026-05-14'),   # 10Y EGYTB local
     'Nigeria':      (16.60, '2026-12-7'),   # 10Y FGN local
     'Morocco':      (4.10,  '2026-05-14'),   # 10Y MORGB
-    "Cote d'Ivoire":(7.50,  '2026-05-14'),   # 10Y CFA sovereign
 }
 
 
@@ -229,7 +249,6 @@ CPI_OVERRIDES = {
     'Egypt':        (12.70, '2026-04-01'),   # CAPMAS — easing
     'Nigeria':      (14.06, '2026-03-01'),   # NBS — disinflating
     'Morocco':      (1.90,  '2026-03-01'),   # HCP
-    "Cote d'Ivoire":(1.40,  '2026-03-01'),   # INS
 }
 
 
@@ -491,13 +510,37 @@ def latest_close(df: pd.DataFrame) -> Optional[float]:
     return round(float(closes.iloc[-1]), 4) if not closes.empty else None
 
 
+def manual_usd_returns(closes: dict, fx_hist: pd.DataFrame) -> dict:
+    """USD returns from hand-entered local index closes. fx_hist is Yahoo's USD/local history."""
+    out = {'Price': closes['latest'][1], '1M %': None, '3M %': None, 'YTD %': None}
+    if fx_hist is None or fx_hist.empty or 'Close' not in fx_hist:
+        return out
+    fx = fx_hist['Close'].dropna()
+    fx.index = pd.DatetimeIndex(fx.index)
+    fx.index = fx.index.tz_localize(None).normalize() if fx.index.tz is not None else fx.index.normalize()
+
+    def usd(key):
+        date, level = closes[key]
+        rate = fx.asof(pd.Timestamp(date))
+        return None if pd.isna(rate) or rate == 0 else level / float(rate)
+
+    now = usd('latest')
+    for key, col in (('1m', '1M %'), ('3m', '3M %'), ('year_start', 'YTD %')):
+        past = usd(key)
+        if now is not None and past:
+            out[col] = round((now / past - 1) * 100, 2)
+    return out
+
+
 def build_market_row(country: str, info: dict, history: Callable = None) -> dict:
     """Equity ETF + FX stats for one market. `history(ticker, period)` is injectable
     so the dashboard can pass a cached version."""
     history = history or fetch_yf_history
     row = {'Flag': info['flag'], 'Country': country, 'Region': info['region'],
-           'Index': info['index'] or '—'}
-    if info['index']:
+           'Index': info.get('label') or info['index'] or '—'}
+    if info.get('manual_closes'):
+        row.update(manual_usd_returns(globals()[info['manual_closes']], history(info['currency'], '2y')))
+    elif info['index']:
         h = history(info['index'], '1y')
         row.update({'Price': latest_close(h), '1M %': pct_change(h, 21),
                     '3M %': pct_change(h, 63), 'YTD %': ytd_change(h)})
