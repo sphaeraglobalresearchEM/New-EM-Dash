@@ -27,7 +27,6 @@ from __future__ import annotations
 
 import os
 from datetime import datetime
-from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Optional
 
 import streamlit as st
@@ -93,9 +92,10 @@ MACRO_CSV = Path(__file__).parent / "data" / "macro.csv"
 MAX_CSV_AGE_DAYS = 3
 
 
-@st.cache_data(ttl=300, show_spinner=False)
-def fetch_yf_history(ticker: str, period: str = '1y') -> pd.DataFrame:
-    return em_data.fetch_yf_history(ticker, period)
+@st.cache_data(ttl=600, show_spinner=False)
+def fetch_yf_histories(tickers: tuple) -> dict:
+    """All equity ETFs + FX pairs in one batched Yahoo request (cached 10 min)."""
+    return em_data.fetch_yf_histories(list(tickers))
 
 
 @st.cache_data(ttl=6 * 3600, show_spinner=False)
@@ -109,16 +109,19 @@ def load_macro() -> tuple[pd.DataFrame, str]:
     return em_data.build_macro_table(fred_api_key=FRED_API_KEY), "live fetch"
 
 
-def fetch_all_markets(markets: dict, max_workers: int = 8):
+def fetch_all_markets(markets: dict):
     rows, failures = [], []
-    with ThreadPoolExecutor(max_workers=max_workers) as ex:
-        futures = {ex.submit(em_data.build_market_row, c, info, fetch_yf_history): c
-                   for c, info in markets.items()}
-        for f in as_completed(futures):
-            try:
-                rows.append(f.result())
-            except Exception as e:
-                failures.append((futures[f], str(e)))
+    tickers = tuple(sorted({t for i in markets.values() for t in (i['index'], i['currency']) if t}))
+    hist = fetch_yf_histories(tickers)
+    lookup = lambda t, period: hist.get(t, pd.DataFrame())
+    for country, info in markets.items():
+        try:
+            rows.append(em_data.build_market_row(country, info, lookup))
+        except Exception as e:
+            failures.append((country, str(e)))
+    missing = [t for t in tickers if t not in hist]
+    if missing:
+        failures.append(("Yahoo Finance", "no recent data for " + ", ".join(missing)))
 
     if not rows:
         return pd.DataFrame(), failures
@@ -126,6 +129,11 @@ def fetch_all_markets(markets: dict, max_workers: int = 8):
     df = pd.DataFrame(rows)
     macro, _ = load_macro()
     df = df.merge(macro, on='Country', how='left')
+    num_cols = ['Price', '1M %', '3M %', 'YTD %', 'FX 1M %',
+                'Policy Rate', '10Y Yield', 'Inflation', 'Real Rate']
+    for c in num_cols:
+        if c in df.columns:
+            df[c] = pd.to_numeric(df[c], errors='coerce')
 
     order = list(markets.keys())
     df['Country'] = pd.Categorical(df['Country'], categories=order, ordered=True)

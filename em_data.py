@@ -49,7 +49,7 @@ EM_MARKETS = {
                      'fred_policy': None,              'fred_10y': None,             'wb': 'ARG'},
     'Chile':        {'flag': '🇨🇱', 'region': 'LatAm', 'index': 'ECH',  'currency': 'CLP=X',
                      'fred_policy': 'IRSTCB01CLM156N', 'fred_10y': 'IRLTLT01CLM156N', 'wb': 'CHL'},
-    'Colombia':     {'flag': '🇨🇴', 'region': 'LatAm', 'index': 'GXG',  'currency': 'COP=X',
+    'Colombia':     {'flag': '🇨🇴', 'region': 'LatAm', 'index': 'COLO', 'currency': 'COP=X',
                      'fred_policy': 'IRSTCB01COM156N', 'fred_10y': 'IRLTLT01COM156N', 'wb': 'COL'},
 
     # Asia
@@ -347,6 +347,34 @@ def fetch_worldbank_inflation(iso3: str) -> tuple:
         return None, None
 
 
+def fetch_yf_histories(tickers: list[str], period: str = '1y') -> dict:
+    """Download many tickers in ONE Yahoo request (far less likely to be rate-limited
+    than one request per ticker). Returns {ticker: DataFrame with a 'Close' column}.
+    Tickers that come back empty are retried one by one."""
+    tickers = sorted({t for t in tickers if t})
+    out = {}
+    try:
+        import yfinance as yf
+        raw = yf.download(tickers, period=period, group_by='ticker', auto_adjust=False,
+                          threads=False, progress=False)
+        for t in tickers:
+            try:
+                sub = raw[t] if isinstance(raw.columns, pd.MultiIndex) else raw
+                sub = sub.dropna(subset=['Close'])
+                if not sub.empty:
+                    out[t] = sub
+            except Exception:
+                pass
+    except Exception:
+        pass
+    for t in tickers:
+        if t not in out:
+            h = fetch_yf_history(t, period)
+            if not h.empty:
+                out[t] = h
+    return out
+
+
 def fetch_yf_history(ticker: Optional[str], period: str = '1y') -> pd.DataFrame:
     """Yahoo Finance price history. Empty df on failure."""
     if not ticker:
@@ -420,12 +448,27 @@ def build_macro_table(markets: dict = None, fred_api_key: Optional[str] = None,
 # MARKET (EQUITY + FX) HELPERS
 # ============================================================================
 
-def pct_change(df: pd.DataFrame, days: int) -> Optional[float]:
-    """Percent change over last N trading days. None if insufficient data."""
-    if df.empty or 'Close' not in df:
-        return None
+MAX_STALE_DAYS = 10   # ignore series whose last price is older than this
+
+
+def _closes(df: pd.DataFrame) -> pd.Series:
+    """Clean close series, or empty if the data is missing or stale."""
+    if df is None or df.empty or 'Close' not in df:
+        return pd.Series(dtype=float)
     closes = df['Close'].dropna()
-    if len(closes) < 2:
+    if closes.empty:
+        return closes
+    last = pd.Timestamp(closes.index[-1]).tz_localize(None)
+    if (pd.Timestamp.now() - last).days > MAX_STALE_DAYS:
+        return pd.Series(dtype=float)
+    return closes
+
+
+def pct_change(df: pd.DataFrame, days: int) -> Optional[float]:
+    """Percent change over the last N trading days. None if the series is too short,
+    sparse or stale (e.g. thinly covered frontier indices on Yahoo)."""
+    closes = _closes(df)
+    if len(closes) <= days * 0.8:
         return None
     lookback = min(days, len(closes) - 1)
     current, past = float(closes.iloc[-1]), float(closes.iloc[-lookback - 1])
@@ -433,20 +476,18 @@ def pct_change(df: pd.DataFrame, days: int) -> Optional[float]:
 
 
 def ytd_change(df: pd.DataFrame) -> Optional[float]:
-    if df.empty or 'Close' not in df:
+    closes = _closes(df)
+    if closes.empty:
         return None
-    closes = df['Close'].dropna()
     ytd = closes[closes.index.year == datetime.now().year]
-    if ytd.empty:
+    if len(ytd) < 20:
         return None
     start, current = float(ytd.iloc[0]), float(closes.iloc[-1])
     return round((current / start - 1) * 100, 2) if start else None
 
 
 def latest_close(df: pd.DataFrame) -> Optional[float]:
-    if df.empty or 'Close' not in df:
-        return None
-    closes = df['Close'].dropna()
+    closes = _closes(df)
     return round(float(closes.iloc[-1]), 4) if not closes.empty else None
 
 

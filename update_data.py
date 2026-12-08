@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import os
 import sys
-from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -33,9 +32,10 @@ def main() -> int:
         print("No macro data fetched; keeping the existing files.", file=sys.stderr)
         return 1
 
-    with ThreadPoolExecutor(max_workers=8) as ex:
-        market_rows = list(ex.map(lambda kv: em_data.build_market_row(*kv),
-                                  em_data.EM_MARKETS.items()))
+    tickers = [t for i in em_data.EM_MARKETS.values() for t in (i['index'], i['currency'])]
+    hist = em_data.fetch_yf_histories(tickers)
+    lookup = lambda t, period: hist.get(t, pd.DataFrame())
+    market_rows = [em_data.build_market_row(c, i, lookup) for c, i in em_data.EM_MARKETS.items()]
     markets = pd.DataFrame(market_rows)
 
     snapshot = markets.merge(macro, on="Country", how="left")
