@@ -2,10 +2,14 @@
 SPHAERA EMERGING MARKETS DASHBOARD — Live (Free APIs Edition)
 ==============================================================
 
-Data sources (all free, no paid APIs):
-  - Yahoo Finance (yfinance):  Equity ETFs + FX (intraday)
-  - FRED API:                  Central bank policy rates + 10Y govt yields (monthly)
-  - World Bank API:            Inflation (annual, ~3-month lag)
+Data sources (all free, no paid APIs) — fetching logic lives in em_data.py:
+  - Yahoo Finance (yfinance):  Equity ETFs + FX (intraday, live)
+  - BIS:                       Central bank policy rates (daily) + CPI inflation (monthly)
+  - FRED API:                  10Y govt yields for OECD members (monthly)
+  - Manual overrides:          Markets the free APIs don't cover (em_data.py)
+
+Macro data refreshes automatically every weekday via GitHub Actions
+(.github/workflows/update-data.yml -> update_data.py -> data/macro.csv).
 
 Streamlit Cloud deployment:
   Add to .streamlit/secrets.toml (or paste into Streamlit Cloud Secrets UI):
@@ -27,10 +31,8 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Optional
 
 import streamlit as st
-import yfinance as yf
 import pandas as pd
 import numpy as np
-import requests
 import plotly.express as px
 import plotly.graph_objects as go
 
@@ -75,373 +77,56 @@ FRED_API_KEY = get_secret('FRED_API_KEY')
 
 
 # ============================================================================
-# MARKET CONFIGURATION
+# DATA  (all fetching logic lives in em_data.py)
 # ============================================================================
-# FRED series IDs follow OECD's Main Economic Indicators pattern:
-#   Central bank policy rate:  IRSTCB01[CC]M156N   (monthly)
-#   10Y govt bond yield:       IRLTLT01[CC]M156N   (monthly)
-# These are republished by FRED from OECD MEI. Coverage is uneven for non-OECD EMs.
-# For non-covered countries, fields stay None and render as "—".
+# Macro data (policy rates, 10Y yields, inflation) is refreshed every weekday by
+# GitHub Actions (.github/workflows/update-data.yml) into data/macro.csv.
+# If that file is missing or older than 3 days, the app fetches it live instead.
+# Equity ETFs and FX are always fetched live from Yahoo Finance.
 
-EM_MARKETS = {
-    # Latin America
-    'Brazil':       {'flag': '🇧🇷', 'region': 'LatAm', 'index': 'EWZ',  'currency': 'BRL=X',
-                     'fred_policy': 'IRSTCB01BRM156N', 'fred_10y': None,             'wb': 'BRA'},
-    'Mexico':       {'flag': '🇲🇽', 'region': 'LatAm', 'index': 'EWW',  'currency': 'MXN=X',
-                     'fred_policy': 'IRSTCB01MXM156N', 'fred_10y': 'IRLTLT01MXM156N', 'wb': 'MEX'},
-    'Argentina':    {'flag': '🇦🇷', 'region': 'LatAm', 'index': 'ARGT', 'currency': 'ARS=X',
-                     'fred_policy': None,              'fred_10y': None,             'wb': 'ARG'},
-    'Chile':        {'flag': '🇨🇱', 'region': 'LatAm', 'index': 'ECH',  'currency': 'CLP=X',
-                     'fred_policy': 'IRSTCB01CLM156N', 'fred_10y': 'IRLTLT01CLM156N', 'wb': 'CHL'},
-    'Colombia':     {'flag': '🇨🇴', 'region': 'LatAm', 'index': 'GXG',  'currency': 'COP=X',
-                     'fred_policy': 'IRSTCB01COM156N', 'fred_10y': 'IRLTLT01COM156N', 'wb': 'COL'},
+from pathlib import Path
 
-    # Asia
-    'China':        {'flag': '🇨🇳', 'region': 'Asia', 'index': 'FXI',  'currency': 'CNY=X',
-                     'fred_policy': 'IRSTCB01CNM156N', 'fred_10y': None,             'wb': 'CHN'},
-    'India':        {'flag': '🇮🇳', 'region': 'Asia', 'index': 'EPI',  'currency': 'INR=X',
-                     'fred_policy': 'IRSTCB01INM156N', 'fred_10y': None,             'wb': 'IND'},
-    'Indonesia':    {'flag': '🇮🇩', 'region': 'Asia', 'index': 'EIDO', 'currency': 'IDR=X',
-                     'fred_policy': 'IRSTCB01IDM156N', 'fred_10y': None,             'wb': 'IDN'},
-    'Thailand':     {'flag': '🇹🇭', 'region': 'Asia', 'index': 'THD',  'currency': 'THB=X',
-                     'fred_policy': None,              'fred_10y': None,             'wb': 'THA'},
-    'South Korea':  {'flag': '🇰🇷', 'region': 'Asia', 'index': 'EWY',  'currency': 'KRW=X',
-                     'fred_policy': 'IRSTCB01KRM156N', 'fred_10y': 'IRLTLT01KRM156N', 'wb': 'KOR'},
-    'Vietnam':      {'flag': '🇻🇳', 'region': 'Asia', 'index': 'VNM',  'currency': 'VND=X',
-                     'fred_policy': None,              'fred_10y': None,             'wb': 'VNM'},
-    'Philippines':  {'flag': '🇵🇭', 'region': 'Asia', 'index': 'EPHE', 'currency': 'PHP=X',
-                     'fred_policy': None,              'fred_10y': None,             'wb': 'PHL'},
-    'Malaysia':     {'flag': '🇲🇾', 'region': 'Asia', 'index': 'EWM',  'currency': 'MYR=X',
-                     'fred_policy': None,              'fred_10y': None,             'wb': 'MYS'},
-    'Taiwan':       {'flag': '🇹🇼', 'region': 'Asia', 'index': 'EWT',  'currency': 'TWD=X',
-                     'fred_policy': None,              'fred_10y': None,             'wb': 'TWN'},
-    'Japan':        {'flag': '🇯🇵', 'region': 'Asia', 'index': 'EWJ',  'currency': 'JPY=X',
-                     'fred_policy': 'IRSTCB01JPM156N', 'fred_10y': 'IRLTLT01JPM156N', 'wb': 'JPN'},
+import em_data
+from em_data import EM_MARKETS
 
-    # EMEA
-    'Turkey':       {'flag': '🇹🇷', 'region': 'EMEA', 'index': 'TUR',  'currency': 'TRY=X',
-                     'fred_policy': 'IRSTCB01TRM156N', 'fred_10y': 'IRLTLT01TRM156N', 'wb': 'TUR'},
-    'Poland':       {'flag': '🇵🇱', 'region': 'EMEA', 'index': 'EPOL', 'currency': 'PLN=X',
-                     'fred_policy': 'IRSTCB01PLM156N', 'fred_10y': 'IRLTLT01PLM156N', 'wb': 'POL'},
-    'UAE':          {'flag': '🇦🇪', 'region': 'EMEA', 'index': 'UAE',  'currency': 'AED=X',
-                     'fred_policy': None,              'fred_10y': None,             'wb': 'ARE'},
-    'Saudi Arabia': {'flag': '🇸🇦', 'region': 'EMEA', 'index': 'KSA',  'currency': 'SAR=X',
-                     'fred_policy': None,              'fred_10y': None,             'wb': 'SAU'},
-    'Hungary':      {'flag': '🇭🇺', 'region': 'EMEA', 'index': '^HTL', 'currency': 'HUF=X',
-                     'fred_policy': 'IRSTCB01HUM156N', 'fred_10y': 'IRLTLT01HUM156N', 'wb': 'HUN'},
+MACRO_CSV = Path(__file__).parent / "data" / "macro.csv"
+MAX_CSV_AGE_DAYS = 3
 
-    # Africa
-    'South Africa': {'flag': '🇿🇦', 'region': 'Africa', 'index': 'EZA', 'currency': 'ZAR=X',
-                     'fred_policy': 'IRSTCB01ZAM156N', 'fred_10y': None,             'wb': 'ZAF'},
-    'Morocco':      {'flag': '🇲🇦', 'region': 'Africa', 'index': None,  'currency': 'MAD=X',
-                     'fred_policy': None,              'fred_10y': None,             'wb': 'MAR'},
-    "Cote d'Ivoire":{'flag': '🇨🇮', 'region': 'Africa', 'index': None,  'currency': 'XOF=X',
-                     'fred_policy': None,              'fred_10y': None,             'wb': 'CIV'},
-    'Nigeria':      {'flag': '🇳🇬', 'region': 'Africa', 'index': '^NGSEINDX', 'currency': 'NGN=X',
-                     'fred_policy': None,              'fred_10y': None,             'wb': 'NGA'},
-    'Egypt':        {'flag': '🇪🇬', 'region': 'Africa', 'index': '^CASE30', 'currency': 'EGP=X',
-                     'fred_policy': None,              'fred_10y': None,             'wb': 'EGY'},
-}
-
-
-# ============================================================================
-# DATA FETCHERS
-# ============================================================================
 
 @st.cache_data(ttl=300, show_spinner=False)
 def fetch_yf_history(ticker: str, period: str = '1y') -> pd.DataFrame:
-    """Yahoo Finance price history. Empty df on failure."""
-    if not ticker:
-        return pd.DataFrame()
-    try:
-        df = yf.Ticker(ticker).history(period=period, auto_adjust=False)
-        return df if not df.empty else pd.DataFrame()
-    except Exception:
-        return pd.DataFrame()
+    return em_data.fetch_yf_history(ticker, period)
 
 
-@st.cache_data(ttl=86400, show_spinner=False)  # 24h — WB updates monthly at most
-def fetch_worldbank_inflation(iso3: str) -> tuple[Optional[float], Optional[str]]:
-    """World Bank annual CPI inflation. Returns (value, year) or (None, None)."""
-    try:
-        url = f"https://api.worldbank.org/v2/country/{iso3}/indicator/FP.CPI.TOTL.ZG"
-        params = {'format': 'json', 'per_page': '5',
-                  'date': f'{datetime.now().year - 5}:{datetime.now().year}'}
-        r = requests.get(url, params=params, timeout=10)
-        if r.status_code != 200:
-            return None, None
-        data = r.json()
-        if len(data) < 2 or not data[1]:
-            return None, None
-        for entry in data[1]:
-            if entry.get('value') is not None:
-                return round(float(entry['value']), 2), entry.get('date')
-        return None, None
-    except Exception:
-        return None, None
-
-
-@st.cache_data(ttl=3600, show_spinner=False)  # 1h — FRED OECD series are monthly
-def fetch_fred_latest(series_id: str) -> tuple[Optional[float], Optional[str]]:
-    """Latest observation for a FRED series. Returns (value, date_iso) or (None, None)."""
-    if not series_id or not FRED_API_KEY:
-        return None, None
-    try:
-        url = "https://api.stlouisfed.org/fred/series/observations"
-        params = {
-            'series_id': series_id,
-            'api_key': FRED_API_KEY,
-            'file_type': 'json',
-            'sort_order': 'desc',
-            'limit': 1,
-        }
-        r = requests.get(url, params=params, timeout=10)
-        if r.status_code != 200:
-            return None, None
-        obs = r.json().get('observations', [])
-        if not obs:
-            return None, None
-        val_str = obs[0].get('value')
-        if val_str in (None, '.', ''):
-            return None, None
-        return round(float(val_str), 2), obs[0].get('date')
-    except Exception:
-        return None, None
-
-
-# ============================================================================
-# COMPUTATION HELPERS
-# ============================================================================
-
-def pct_change(df: pd.DataFrame, days: int) -> Optional[float]:
-    """Percent change over last N trading days. None if insufficient data."""
-    if df.empty or len(df) < 2:
-        return None
-    closes = df['Close'].dropna()
-    if len(closes) < 2:
-        return None
-    lookback = min(days, len(closes) - 1)
-    if lookback < 1:
-        return None
-    current = float(closes.iloc[-1])
-    past = float(closes.iloc[-lookback - 1]) if lookback < len(closes) else float(closes.iloc[0])
-    if past == 0:
-        return None
-    return round((current / past - 1) * 100, 2)
-
-
-def ytd_change(df: pd.DataFrame) -> Optional[float]:
-    if df.empty:
-        return None
-    closes = df['Close'].dropna()
-    if closes.empty:
-        return None
-    ytd = closes[closes.index.year == datetime.now().year]
-    if ytd.empty:
-        return None
-    start, current = float(ytd.iloc[0]), float(closes.iloc[-1])
-    if start == 0:
-        return None
-    return round((current / start - 1) * 100, 2)
-
-
-def latest_close(df: pd.DataFrame) -> Optional[float]:
-    if df.empty:
-        return None
-    closes = df['Close'].dropna()
-    return round(float(closes.iloc[-1]), 4) if not closes.empty else None
-
-
-# ============================================================================
-# AGGREGATE FETCH PER COUNTRY (parallel-safe — no Streamlit calls inside)
-# ============================================================================
-
-def fetch_country_data(country: str, info: dict) -> dict:
-    result = {
-        'Flag': info['flag'],
-        'Country': country,
-        'Region': info['region'],
-        'Index': info['index'] or '—',
-    }
-
-    # Equity
-    if info['index']:
-        idx_hist = fetch_yf_history(info['index'], period='1y')
-        result['Price'] = latest_close(idx_hist)
-        result['1M %'] = pct_change(idx_hist, 21)
-        result['3M %'] = pct_change(idx_hist, 63)
-        result['YTD %'] = ytd_change(idx_hist)
-    else:
-        result.update({'Price': None, '1M %': None, '3M %': None, 'YTD %': None})
-
-    # FX (Yahoo quotes USD/local — invert sign so positive means local strengthened)
-    fx_hist = fetch_yf_history(info['currency'], period='3mo')
-    fx_change = pct_change(fx_hist, 21)
-    result['FX 1M %'] = -fx_change if fx_change is not None else None
-
-    # Policy rate (FRED)
-    policy_val, policy_date = fetch_fred_latest(info.get('fred_policy'))
-
-    # ─── MANUAL POLICY RATE OVERRIDES ──────────────────────────────────────
-    # FRED's OECD series lag by 1-3 months and don't cover most non-OECD EMs.
-    # We override with the most recent confirmed central-bank decision.
-    # Update these after each central bank meeting. Format: (rate_pct, decision_date_iso)
-    # Sources: each country's central bank press releases (BCB, Banxico, RBI, BoK, etc.)
-    # Last reviewed: May 14, 2026
-    POLICY_RATE_OVERRIDES = {
-        # Latin America
-        'Brazil':       (13.75, '2026-11-29'),   # BCB Selic held; cut from 14.75
-        'Mexico':       (6.25,  '2026-11-07'),   # Banxico cut 25bp from 6.75
-        'Argentina':    (29.00, '2026-11-01'),   # BCRA — easing cycle ongoing
-        'Chile':        (4.50,  '2026-11-01'),   # BCCh — neutral stance
-        'Colombia':     (12.25,  '2026-11-01'),   # BanRep
-        # Asia
-        'China':        (3.00,  '2026-11-20'),   # PBoC 1Y LPR held 11th month
-        'India':        (6.00,  '2026-11-08'),   # RBI repo held; -25bp Dec 2025
-        'Indonesia':    (6.00,  '2026-11-22'),   # BI-Rate held 7th month
-        'Thailand':     (1.75,  '2026-04-01'),   # BoT — easing earlier
-        'South Korea':  (3.25,  '2026-11-10'),   # BoK base held 7th meeting
-        'Vietnam':      (4.50,  '2026-11-01'),   # SBV refinancing rate
-        'Philippines':  (5.50,  '2026-11-01'),   # BSP — easing cycle
-        'Malaysia':     (2.75,  '2026-11-01'),   # BNM Overnight Policy Rate
-        'Taiwan':       (2.00,  '2026-11-01'),   # CBC discount rate
-        'Japan':        (1.25,  '2026-11-24'),   # BoJ uncollateralized overnight
-        # EMEA
-        'Turkey':       (36.00, '2026-11-17'),   # CBRT held in April after Mar
-        'Poland':       (3.75,  '2026-11-04'),   # NBP cut 25bp from 4.00
-        'Hungary':      (5.50,  '2026-11-22'),   # MNB held
-        'UAE':          (3.90,  '2026-11-18'),   # CBUAE Base Rate (pegged to Fed)
-        'Saudi Arabia': (4.50,  '2026-11-18'),   # SAMA Reverse Repo (pegged to Fed)
-        # Africa
-        'South Africa': (6.75,  '2026-03-26'),   # SARB held 2nd consecutive meeting
-        'Egypt':        (20.00, '2026-11-01'),   # CBE — easing cycle from 27.25
-        'Nigeria':      (23.00, '2026-11-01'),   # CBN MPR — cut 50bp from 27.5
-        'Morocco':      (2.25,  '2026-11-01'),   # BAM key rate
-    }
-    if country in POLICY_RATE_OVERRIDES:
-        override_val, override_date = POLICY_RATE_OVERRIDES[country]
-        # Apply override unless FRED has something genuinely more recent
-        if policy_date is None or override_date > policy_date:
-            policy_val, policy_date = override_val, override_date
-
-    result['Policy Rate'] = policy_val
-    result['_policy_date'] = policy_date
-
-    # 10Y yield (FRED — only OECD coverage; manual overrides for non-OECD EMs)
-    yield_val, yield_date = fetch_fred_latest(info.get('fred_10y'))
-
-    # ─── MANUAL 10Y YIELD OVERRIDES ────────────────────────────────────────
-    # FRED only covers OECD members. Most EM 10Y yields require manual entry.
-    # Source: Trading Economics, Investing.com, or local debt management agencies.
-    # REFRESH SCHEDULE: every 2 weeks (after major macro moves, sooner)
-    # Format: (yield_pct, observation_date_iso)
-    # Last reviewed: May 14, 2026
-    YIELD_OVERRIDES = {
-        # Latin America
-        'Brazil':       (14.75, '2026-12-7'),   # 10Y NTN-F amid inflation re-pricing
-        'Mexico':       (9.23,  '2026-12-7'),   # 10Y M-Bond (FRED covers but stale)
-        'Argentina':    (None,  '2026-12-7'),   # No reliable 10Y benchmark
-        'Chile':        (6.06,  '2026-12-7'),   # FRED-consistent
-        'Colombia':     (12.96, '2026-12-7'),   # 10Y TES
-        # Asia
-        'China':        (1.56,  '2026-12-7'),   # 10Y CGB — historic lows
-        'India':        (7.27,  '2026-12-7'),   # 10Y G-Sec
-        'Indonesia':    (7.92,  '2026-12-7'),   # 10Y INDOGB
-        'Thailand':     (1.88,  '2026-12-7'),   # 10Y ThaiGB
-        'South Korea':  (3.85,  '2026-12-7'),   # 10Y KTB
-        'Vietnam':      (4.51,  '2026-12-7'),   # 10Y VGB
-        'Philippines':  (7.79,  '2026-12-7'),   # 10Y PHGB
-        'Malaysia':     (3.84,  '2026-12-7'),   # 10Y MGS
-        'Taiwan':       (1.90,  '2026-12-7'),   # 10Y TWGB
-        'Japan':        (2.68,  '2026-12-7'),   # 10Y JGB — rising under BoJ normalization
-        # EMEA
-        'Turkey':       (34.57, '2026-12-7'),   # 10Y TURKGB
-        'Poland':       (6.11,  '2026-12-7'),   # 10Y POLGB
-        'Hungary':      (5.35,  '2026-12-7'),   # FRED-consistent
-        'UAE':          (4.50,  '2026-05-14'),   # 10Y UAE sovereign USD
-        'Saudi Arabia': (4.65,  '2026-05-14'),   # 10Y KSA sovereign USD
-        # Africa
-        'South Africa': (8.74,  '2026-12-7'),   # 10Y R213/R2030
-        'Egypt':        (24.50, '2026-05-14'),   # 10Y EGYTB local
-        'Nigeria':      (16.60, '2026-12-7'),   # 10Y FGN local
-        'Morocco':      (4.10,  '2026-05-14'),   # 10Y MORGB
-        "Cote d'Ivoire":(7.50,  '2026-05-14'),   # 10Y CFA sovereign
-    }
-    if country in YIELD_OVERRIDES:
-        override_y, override_y_date = YIELD_OVERRIDES[country]
-        if override_y is not None:
-            yield_val = override_y
-            yield_date = override_y_date
-
-    result['10Y Yield'] = yield_val
-    result['_yield_date'] = yield_date
-
-    # Inflation (World Bank — annual, with monthly overrides for current data)
-    inflation, infl_year = fetch_worldbank_inflation(info['wb'])
-
-    # ─── Manual Inflation OVERRIDES ──────────────────────────────────────────────
-    # World Bank inflation is annual and lags 6-12 months. We override with the
-    # most recent monthly YoY CPI print from each country's statistics agency.
-    # Update monthly. Format: (cpi_yoy_pct, observation_month_iso)
-    # Last reviewed: December 7, 2026
-    Inflation_OVERRIDES = {
-        # Latin America
-        'Brazil':       (4.63,  '2026-04-01'),   # IBGE IPCA
-        'Mexico':       (3.75,  '2026-04-01'),   # INEGI
-        'Argentina':    (33.10, '2026-04-01'),   # INDEC — disinflating under Milei
-        'Chile':        (4.80,  '2026-04-01'),   # INE
-        'Colombia':     (6.62,  '2026-04-01'),   # DANE
-        # Asia
-        'China':        (0.70,  '2026-04-01'),   # NBS — near deflation
-        'India':        (6.09,  '2026-04-01'),   # MOSPI
-        'Indonesia':    (3.01,  '2026-03-01'),   # BPS
-        'Thailand':     (3.13,  '2026-04-01'),   # MoC
-        'South Korea':  (2.70,  '2026-03-01'),   # Statistics Korea
-        'Vietnam':      (3.14,  '2026-04-01'),   # GSO
-        'Philippines':  (7.40,  '2026-04-01'),   # PSA
-        'Malaysia':     (1.90,  '2026-03-01'),   # DOSM
-        'Taiwan':       (2.30,  '2026-04-01'),   # DGBAS
-        'Japan':        (2.30,  '2026-04-01'),   # MIC core CPI
-        # EMEA
-        'Turkey':       (30.08, '2026-04-01'),   # TÜİK — disinflating but elevated
-        'Poland':       (3.10,  '2026-04-01'),   # GUS
-        'Hungary':      (2.20,  '2026-04-01'),   # KSH
-        'UAE':          (2.10,  '2026-03-01'),   # FCSC
-        'Saudi Arabia': (2.04,  '2026-03-01'),   # GASTAT
-        # Africa
-        'South Africa': (5.20,  '2026-04-01'),   # StatsSA — within target
-        'Egypt':        (12.70, '2026-04-01'),   # CAPMAS — easing
-        'Nigeria':      (14.06, '2026-03-01'),   # NBS — disinflating
-        'Morocco':      (1.90,  '2026-03-01'),   # HCP
-        "Cote d'Ivoire":(1.40,  '2026-03-01'),   # INS
-    }
-    if country in CPI_OVERRIDES:
-        override_cpi, override_cpi_date = CPI_OVERRIDES[country]
-        inflation = override_cpi
-        infl_year = override_cpi_date[:4]
-
-    result['Inflation'] = inflation
-    result['_infl_year'] = infl_year
-
-    # Real rate (Policy Rate − CPI YoY)
-    if policy_val is not None and inflation is not None:
-        result['Real Rate'] = round(policy_val - inflation, 2)
-    else:
-        result['Real Rate'] = None
-
-    return result
+@st.cache_data(ttl=6 * 3600, show_spinner=False)
+def load_macro() -> tuple[pd.DataFrame, str]:
+    """Return (macro table, description of where it came from)."""
+    if MACRO_CSV.exists():
+        age_days = (datetime.now().timestamp() - MACRO_CSV.stat().st_mtime) / 86400
+        df_csv = pd.read_csv(MACRO_CSV)
+        if age_days <= MAX_CSV_AGE_DAYS and not df_csv.empty:
+            return df_csv, "daily auto-update (data/macro.csv)"
+    return em_data.build_macro_table(fred_api_key=FRED_API_KEY), "live fetch"
 
 
 def fetch_all_markets(markets: dict, max_workers: int = 8):
     rows, failures = [], []
     with ThreadPoolExecutor(max_workers=max_workers) as ex:
-        futures = {ex.submit(fetch_country_data, c, info): c for c, info in markets.items()}
+        futures = {ex.submit(em_data.build_market_row, c, info, fetch_yf_history): c
+                   for c, info in markets.items()}
         for f in as_completed(futures):
             try:
                 rows.append(f.result())
             except Exception as e:
                 failures.append((futures[f], str(e)))
+
+    if not rows:
+        return pd.DataFrame(), failures
+
     df = pd.DataFrame(rows)
+    macro, _ = load_macro()
+    df = df.merge(macro, on='Country', how='left')
+
     order = list(markets.keys())
     df['Country'] = pd.Categorical(df['Country'], categories=order, ordered=True)
     df = df.sort_values('Country').reset_index(drop=True)
@@ -470,14 +155,14 @@ with top1:
     st.caption(f"📡 Live data · {len(EM_MARKETS)} markets · "
                f"Refresh: {datetime.now().strftime('%Y-%m-%d %H:%M:%S UTC')}")
 with top2:
-    if st.button("🔄 Refresh Data", use_container_width=True):
+    if st.button("🔄 Refresh Data", width='stretch'):
         st.cache_data.clear()
         st.rerun()
 
 if not FRED_API_KEY:
-    st.warning(
-        "⚠️ **FRED API key not configured.** Policy rates and 10Y yields will show as `—`. "
-        "Add `FRED_API_KEY` to your Streamlit secrets — [get a free key here]"
+    st.info(
+        "ℹ️ FRED API key not configured, so 10Y yields for OECD members come from manual "
+        "overrides only. Add `FRED_API_KEY` to your Streamlit secrets — [get a free key here]"
         "(https://fred.stlouisfed.org/docs/api/api_key.html)."
     )
 
@@ -508,20 +193,23 @@ with st.sidebar:
     st.markdown("---")
     st.markdown("### 📡 Data Sources")
     st.caption("**Equity ETFs & FX:** Yahoo Finance (intraday)")
-    st.caption("**Inflation:** World Bank (annual, ~3mo lag)")
+    st.caption("**Policy rates:** BIS (daily) + manual overrides")
+    st.caption("**Inflation:** BIS CPI (monthly, ~1-2mo lag) + manual overrides")
     fred_status = "✅ Connected" if FRED_API_KEY else "❌ Not configured"
-    st.caption(f"**Rates (FRED/OECD):** {fred_status}")
+    st.caption(f"**10Y yields:** FRED/OECD {fred_status} + manual overrides")
+    _, macro_origin = load_macro()
+    st.caption(f"**Macro data loaded from:** {macro_origin}")
 
     st.markdown("---")
     with st.expander("ℹ️ About the data"):
         st.markdown("""
 **Coverage caveats:**
 
-- **Policy rates** come from OECD's Main Economic Indicators republished by FRED. Monthly frequency, ~1-2 month lag. Good coverage for OECD members and large EMs (Brazil, India, China, Korea, Mexico, Turkey, Poland, Hungary, Chile, Colombia, South Africa, Indonesia, Japan).
-- **10Y govt yields** are only available via FRED for OECD members (Mexico, Korea, Poland, Hungary, Turkey, Chile, Colombia, Japan).
-- **Non-OECD countries** (Egypt, Nigeria, Vietnam, Argentina, etc.) show `—` for rates. Filling these gaps requires per-country central bank APIs or a paid feed.
-- **Inflation** is World Bank annual CPI — most recent published year.
-- All missing data renders as `—`. Best/Worst rankings ignore missing values.
+- **Policy rates** come from the BIS central bank policy rate dataset (daily, about a week's lag). BIS doesn't cover Nigeria, Egypt, Vietnam, UAE or Taiwan, so those use manual overrides.
+- **Inflation** is monthly CPI year-on-year from BIS (1-2 month lag). Nigeria, Egypt, Vietnam, Taiwan and Côte d'Ivoire use manual overrides; World Bank annual data is the last resort.
+- **10Y govt yields** come from FRED (OECD members, monthly) or manual overrides. There's no free daily source for most EM 10Y yields.
+- For every field, the **most recent dated value wins** across the automatic sources and the overrides in `em_data.py`.
+- See **Data dates & sources** under the main table for each figure's date and source.
         """)
 
     with st.expander("🔧 Setup (Streamlit Cloud)"):
@@ -542,6 +230,13 @@ with st.sidebar:
 
 with st.spinner(f"Fetching data for {len(EM_MARKETS)} markets in parallel..."):
     df, failures = fetch_all_markets(EM_MARKETS)
+
+if df.empty:
+    st.error("Couldn't load market data right now. Try **🔄 Refresh Data** in a minute.")
+    if failures:
+        for country, err in failures:
+            st.text(f"{country}: {err}")
+    st.stop()
 
 if failures:
     with st.expander(f"⚠️ {len(failures)} fetch error(s)"):
@@ -590,7 +285,9 @@ st.markdown("---")
 
 st.markdown("### 📋 Market Overview")
 
-display_df = df.drop(columns=['_policy_date', '_yield_date', '_infl_year'], errors='ignore').copy()
+META_COLS = ['Policy Date', 'Policy Source', 'Yield Date', 'Yield Source',
+             'Inflation Date', 'Inflation Source']
+display_df = df.drop(columns=META_COLS, errors='ignore').copy()
 
 def fmt_pct(v):          return f"{v:+.1f}%" if pd.notna(v) else "—"
 def fmt_pct_unsigned(v): return f"{v:.2f}%"  if pd.notna(v) else "—"
@@ -637,14 +334,18 @@ if 'Real Rate' in display_df.columns:
     styled = styled.map(color_real_rate, subset=['Real Rate'])
 styled = styled.format({k: v for k, v in format_map.items() if k in display_df.columns}, na_rep='—')
 
-st.dataframe(styled, use_container_width=True, height=560, hide_index=True)
+st.dataframe(styled, width='stretch', height=560, hide_index=True)
 
 st.download_button(
     "📥 Download CSV",
-    df.drop(columns=['_policy_date', '_yield_date', '_infl_year'], errors='ignore').to_csv(index=False),
+    df.to_csv(index=False),
     f"sphaera_em_{datetime.now().strftime('%Y%m%d_%H%M')}.csv",
     "text/csv",
 )
+
+with st.expander("🗓️ Data dates & sources"):
+    st.dataframe(df[['Country'] + [c for c in META_COLS if c in df.columns]],
+                 width='stretch', hide_index=True)
 
 st.markdown("---")
 
@@ -684,7 +385,7 @@ def diverging_bar(df_, col, title):
         color_continuous_midpoint=0, text=col, title=title,
     )
     fig.update_traces(texttemplate='%{text:+.1f}%', textposition='outside')
-    st.plotly_chart(base_layout(fig), use_container_width=True)
+    st.plotly_chart(base_layout(fig), width='stretch')
 
 
 with tab1:
@@ -700,7 +401,7 @@ with tab3:
 with tab4:
     d = df[df['Policy Rate'].notna() & df['Inflation'].notna()].copy()
     if d.empty:
-        st.info("Need both policy rate and inflation. Configure FRED_API_KEY for policy rate coverage.")
+        st.info("Need both policy rate and inflation data.")
     else:
         d = d.sort_values('Policy Rate', ascending=False)
         fig = go.Figure()
@@ -711,7 +412,7 @@ with tab4:
                              marker_color='#F87171', text=d['Inflation'],
                              texttemplate='%{text:.1f}%', textposition='outside'))
         fig.update_layout(title='Policy Rate vs Inflation', barmode='group', xaxis_tickangle=-45)
-        st.plotly_chart(base_layout(fig), use_container_width=True)
+        st.plotly_chart(base_layout(fig), width='stretch')
 
 with tab5:
     diverging_bar(df, 'Real Rate', 'Real Policy Rate (Policy Rate − Inflation)')
@@ -720,20 +421,19 @@ with tab5:
 with tab6:
     d = df[df['10Y Yield'].notna()].sort_values('10Y Yield')
     if d.empty:
-        st.info("No 10Y yield data. FRED only carries 10Y series for OECD members "
-                "(Mexico, Korea, Poland, Hungary, Turkey, Chile, Colombia, Japan).")
+        st.info("No 10Y yield data available.")
     else:
         fig = px.bar(
             d, y='Country', x='10Y Yield', orientation='h',
             color='10Y Yield', color_continuous_scale='Blues',
-            text='10Y Yield', title='10-Year Government Bond Yields (OECD members)',
+            text='10Y Yield', title='10-Year Government Bond Yields',
         )
         fig.update_traces(texttemplate='%{text:.1f}%', textposition='outside')
-        st.plotly_chart(base_layout(fig), use_container_width=True)
+        st.plotly_chart(base_layout(fig), width='stretch')
 
 st.markdown("---")
 st.caption(
     "SPHAERA Global Research · "
-    "Cache: 5 min (equity/FX), 1 hour (rates), 24 hours (inflation) · "
-    "Built with Streamlit + yfinance + FRED + World Bank"
+    "Equity/FX: live (5 min cache) · Macro: refreshed every weekday · "
+    "Sources: Yahoo Finance, BIS, FRED, World Bank, manual overrides"
 )

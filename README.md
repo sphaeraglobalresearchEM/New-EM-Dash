@@ -60,3 +60,17 @@ cp .streamlit/secrets.toml.example .streamlit/secrets.toml
 # edit secrets.toml, paste your FRED key
 streamlit run sphaera_dashboard.py
 ```
+
+---
+
+## Automatic data updates
+
+Macro data refreshes itself every weekday, no manual work needed:
+
+- `em_data.py` — all data fetching: BIS policy rates (daily), BIS CPI inflation (monthly), FRED 10Y yields, Yahoo Finance equity/FX, plus **manual overrides** for markets the free APIs miss (Nigeria, Egypt, Vietnam, Taiwan, UAE, most EM 10Y yields). The newest dated value always wins.
+- `update_data.py` — writes `data/macro.csv` and `data/snapshot.csv`.
+- `.github/workflows/update-data.yml` — runs `update_data.py` at 6:30am New York on weekdays and commits the CSVs. Run it by hand from the **Actions** tab → *Update dashboard data* → *Run workflow*.
+- Add your FRED key as a repo secret: **Settings → Secrets and variables → Actions → New repository secret** named `FRED_API_KEY`.
+
+`data/snapshot.csv` is the full table. Link it into a Datawrapper table to embed in Substack:
+`https://raw.githubusercontent.com/sphaeraglobalresearchEM/new-em-dash/main/data/snapshot.csv`
