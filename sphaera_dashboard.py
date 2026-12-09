@@ -367,22 +367,59 @@ tab1, tab2, tab3, tab4, tab5, tab6 = st.tabs([
     "1M Equity", "YTD Equity", "FX Moves", "Policy vs Inflation", "Real Rates", "10Y Yields"
 ])
 
-PLOT_BG = 'rgba(0,0,0,0)'
+PLOT_BG = '#0F172A'   # solid (matches app theme) so downloaded PNGs aren't transparent
 GRID = 'rgba(148,163,184,0.15)'
 
-def base_layout(fig, height=600):
+# Branding stamped on every chart (and on PNGs saved with the chart's camera icon)
+BRAND_HANDLE = "@SphaeraResearch  ·  sphaeraglobalresearch.com"
+LOGO_PATH = Path(__file__).parent / "assets" / "logo.png"
+try:
+    from PIL import Image
+    LOGO = Image.open(LOGO_PATH) if LOGO_PATH.exists() else None
+except Exception:
+    LOGO = None
+
+SRC_MARKETS = "Source: Yahoo Finance"
+SRC_MACRO = "Source: BIS, FRED, World Bank, central banks"
+SRC_YIELDS = "Source: FRED (OECD), national sources"
+
+# Camera-icon download: 2x resolution PNG, ready to post
+CHART_CONFIG = {"toImageButtonOptions": {"format": "png", "scale": 2,
+                                         "filename": "sphaera_chart"}}
+
+
+def base_layout(fig, height=600, source=SRC_MACRO):
     fig.update_layout(
         height=height,
         plot_bgcolor=PLOT_BG, paper_bgcolor=PLOT_BG,
         font=dict(color='#E5E7EB', family='system-ui'),
         xaxis=dict(gridcolor=GRID, zerolinecolor=GRID),
         yaxis=dict(gridcolor=GRID, zerolinecolor=GRID),
-        margin=dict(l=20, r=20, t=60, b=20),
+        margin=dict(l=20, r=20, t=70, b=95),
     )
+    # Source line, bottom-left; handle + site, bottom-right (pinned to the
+    # figure edge so long x-axis labels never collide with them)
+    fig.add_annotation(text=source, xref="paper", yref="paper",
+                       x=0, y=0, yshift=-80, xanchor="left", yanchor="bottom",
+                       showarrow=False, font=dict(size=11, color="#64748B"))
+    fig.add_annotation(text=f"<b>{BRAND_HANDLE}</b>", xref="paper", yref="paper",
+                       x=1, y=0, yshift=-80, xanchor="right", yanchor="bottom",
+                       showarrow=False, font=dict(size=13, color="#94A3B8"))
+    # Logo badge, top-right corner
+    if LOGO is not None:
+        fig.add_layout_image(dict(source=LOGO, xref="paper", yref="paper",
+                                  x=1, y=1.0, sizex=0.12, sizey=0.12,
+                                  xanchor="right", yanchor="bottom",
+                                  sizing="contain", layer="above"))
     return fig
 
 
-def diverging_bar(df_, col, title):
+def show_chart(fig, source=SRC_MACRO):
+    st.plotly_chart(base_layout(fig, source=source), width='stretch',
+                    config=CHART_CONFIG)
+
+
+def diverging_bar(df_, col, title, source=SRC_MACRO):
     d = df_[df_[col].notna()].sort_values(col)
     if d.empty:
         st.info(f"No data available for {col}.")
@@ -393,17 +430,17 @@ def diverging_bar(df_, col, title):
         color_continuous_midpoint=0, text=col, title=title,
     )
     fig.update_traces(texttemplate='%{text:+.1f}%', textposition='outside')
-    st.plotly_chart(base_layout(fig), width='stretch')
+    show_chart(fig, source)
 
 
 with tab1:
-    diverging_bar(df, '1M %', '1-Month Equity ETF Performance')
+    diverging_bar(df, '1M %', '1-Month Equity ETF Performance', SRC_MARKETS)
 
 with tab2:
-    diverging_bar(df, 'YTD %', f'Year-to-Date Performance ({datetime.now().year})')
+    diverging_bar(df, 'YTD %', f'Year-to-Date Performance ({datetime.now().year})', SRC_MARKETS)
 
 with tab3:
-    diverging_bar(df, 'FX 1M %', 'Currency vs USD — 1 Month')
+    diverging_bar(df, 'FX 1M %', 'Currency vs USD — 1 Month', SRC_MARKETS)
     st.caption("Positive = local currency strengthened vs USD. Negative = weakened.")
 
 with tab4:
@@ -420,7 +457,7 @@ with tab4:
                              marker_color='#F87171', text=d['Inflation'],
                              texttemplate='%{text:.1f}%', textposition='outside'))
         fig.update_layout(title='Policy Rate vs Inflation', barmode='group', xaxis_tickangle=-45)
-        st.plotly_chart(base_layout(fig), width='stretch')
+        show_chart(fig, SRC_MACRO)
 
 with tab5:
     diverging_bar(df, 'Real Rate', 'Real Policy Rate (Policy Rate − Inflation)')
@@ -437,7 +474,7 @@ with tab6:
             text='10Y Yield', title='10-Year Government Bond Yields',
         )
         fig.update_traces(texttemplate='%{text:.1f}%', textposition='outside')
-        st.plotly_chart(base_layout(fig), width='stretch')
+        show_chart(fig, SRC_YIELDS)
 
 st.markdown("---")
 st.caption(
