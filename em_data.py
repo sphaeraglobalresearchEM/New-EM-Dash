@@ -149,12 +149,12 @@ POLICY_RATE_OVERRIDES = {
     'Brazil':       (13.75, '2026-11-29'),   # BCB Selic held; cut from 14.75
     'Mexico':       (6.25,  '2026-11-07'),   # Banxico cut 25bp from 6.75
     'Argentina':    (29.00, '2026-11-01'),   # BCRA — easing cycle ongoing
-    'Chile':        (4.50,  '2026-11-01'),   # BCCh — neutral stance
+    'Chile':        (4.75,  '2026-12-15'),   # BCCh — neutral stance
     'Colombia':     (12.25,  '2026-11-01'),   # BanRep
     # Asia
     'China':        (3.00,  '2026-11-20'),   # PBoC 1Y LPR held 11th month
     'India':        (6.00,  '2026-11-08'),   # RBI repo held; -25bp Dec 2025
-    'Indonesia':    (6.00,  '2026-11-22'),   # BI-Rate held 7th month
+    'Indonesia':    (6.25,  '2026-12-15'),   # BI-Rate held 7th month
     'Thailand':     (1.75,  '2026-04-01'),   # BoT — easing earlier
     'South Korea':  (3.25,  '2026-11-10'),   # BoK base held 7th meeting
     'Vietnam':      (4.50,  '2026-11-01'),   # SBV refinancing rate
